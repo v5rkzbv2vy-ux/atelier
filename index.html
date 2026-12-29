@@ -51,4 +51,10 @@ body::before{content:"";position:fixed;left:0;right:0;top:0;height:calc(env(safe
 .handle{position:fixed;width:36px;height:36px;border-radius:50%;background:var(--b);color:#fff;z-index:6;touch-action:none}
 .zoom{position:fixed;top:calc(env(safe-area-inset-top) + 14px);left:50%;transform:translateX(-50%);z-index:6;font-size:14px;color:#333}
 .tools,#board .back{background:#fff}.prev{height:200px;background:#c9ccd6}
+nav{padding-left:10px;padding-right:10px}nav button{min-width:0;font-size:14px}
+.lift{opacity:.35}.drag{position:fixed;z-index:8;pointer-events:none;margin:0;opacity:.95;box-shadow:0 8px 24px #0005}
+.lineup{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin:24px -10px 0}
+.col{background:#fff;border:2px solid var(--b);border-radius:14px;padding:8px 3px;min-height:180px}
+.col b{display:block;color:var(--b);font-size:13px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;margin-bottom:6px}
+.piece{margin-bottom:6px;font-size:11px;overflow-wrap:anywhere}.piece img{display:block;width:100%;pointer-events:none;border-radius:6px}
 </style></head><body><main id="app"></main><nav></nav><script src="app.js"></script></body></html>

@@ -1,4 +1,4 @@
-let data={v:2,years:[],boards:[],inventory:[]},db,tab='Collections',path=[],sub='Notes',open=null,timer,held=false;
+let line=null,data={v:2,years:[],boards:[],inventory:[]},db,tab='Collections',path=[],sub='Notes',open=null,timer,held=false;
 const $=s=>document.querySelector(s),app=$('#app');
 function h(tag,p={},...k){const n=Object.assign(document.createElement(tag),p);n.append(...k.flat().filter(Boolean));return n}
 const btn=(t,fn,c='')=>h('button',{textContent:t,className:c,onclick:fn});
@@ -25,8 +25,39 @@ const field=(o,key,ph,tag='textarea',cls='field',rows=3)=>{const n=h(tag,{classN
 const fab=fn=>app.append(btn('+',fn,'fab'));
 const go=x=>{path.push(x);sub='Notes';draw();scrollTo(0,0)};
 const newLook=name=>({name,desc:'',notes:'',pictures:[],research:[],shopping:[],fabrics:[],garments:[]});
+// hold, then move = drag; hold and release = menu
+function dragger(n,onDrop,onMenu){let t,x,y,lift=false,ghost=null,done=false;n.classList.add('hold');
+ const end=()=>{clearTimeout(t);lift=false;n.classList.remove('lift');ghost?.remove();ghost=null};
+ n.addEventListener('pointerdown',e=>{e.stopPropagation();x=e.clientX;y=e.clientY;done=false;t=setTimeout(()=>{lift=true;n.classList.add('lift')},300)});
+ n.addEventListener('touchmove',e=>lift&&e.preventDefault(),{passive:false});
+ n.addEventListener('pointermove',e=>{const far=Math.hypot(e.clientX-x,e.clientY-y)>8;if(!lift){if(far)clearTimeout(t);return}
+  if(!ghost){if(!far)return;ghost=n.cloneNode(true);ghost.classList.remove('lift');ghost.classList.add('drag');ghost.style.width=n.offsetWidth+'px';document.body.append(ghost)}
+  ghost.style.left=e.clientX-n.offsetWidth/2+'px';ghost.style.top=e.clientY-n.offsetHeight/2+'px'});
+ n.addEventListener('pointerup',e=>{const was=lift,moved=!!ghost;end();if(!was)return;done=true;if(moved)onDrop(e.clientX,e.clientY);else onMenu?.()});
+ n.addEventListener('pointercancel',end);
+ n.addEventListener('contextmenu',e=>e.preventDefault());
+ n.addEventListener('click',e=>{if(done){e.stopPropagation();e.preventDefault();done=false}},true);return n}
+// move garment g to the spot under the finger; lists are the allowed target containers
+function place2(g,from,x,y,boxes){const hit=document.elementFromPoint(x,y),box=hit?.closest('.drop');if(!box||!boxes.includes(box))return false;
+ const over=hit.closest('.gar'),to=box.list;if(over?.g===g)return false;
+ from.splice(from.indexOf(g),1);let i=to.length;
+ if(over){const r=over.getBoundingClientRect();i=to.indexOf(over.g)+(y>r.top+r.height/2?1:0)}
+ to.splice(i,0,g);return true}
+function lineup(){
+ const {looks,draft}=line,changed=()=>draft.some((d,i)=>d.length!==looks[i].garments.length||d.some((g,j)=>g!==looks[i].garments[j]));
+ const leave=()=>{line=null;draw()};
+ app.append(btn('‹ Done',()=>changed()?sheet([['Apply changes to Collections',()=>{looks.forEach((l,i)=>l.garments=draft[i]);save();leave()}],['Discard changes',leave]]):leave(),'back'),
+  h('h1',{textContent:'Lineup'}));
+ const boxes=[],grid=h('div',{className:'lineup'});
+ looks.forEach((l,i)=>{const col=h('div',{className:'col drop'},h('b',{textContent:l.name}));col.list=draft[i];boxes.push(col);
+  for(const g of draft[i]){const p=h('div',{className:'piece gar'},g.img?h('img',{src:g.img,alt:g.name}):g.name);p.g=g;
+   col.append(dragger(p,(x,y)=>{if(place2(g,draft[i],x,y,boxes))draw()}))}
+  grid.append(col)});
+ app.append(looks.length?grid:h('p',{textContent:'Add some looks first.'}));
+}
 function draw(){
- app.replaceChildren();$('#board')?.remove();
+ app.replaceChildren();$('#board')?.remove();$('nav').style.display=line?'none':'flex';
+ if(line)return lineup();
  $('nav').replaceChildren(...['Collections','Boards','Inventory','Backup'].map(t=>btn(t,()=>{tab=t;path=[];draw()},t===tab?'on':'')));
  if(path.length&&tab!=='Boards')app.append(btn('‹ Back',()=>{path.pop();draw()},'back'));
  if(tab==='Boards')return path.length?board(path[0]):boards();
@@ -38,11 +69,14 @@ function draw(){
  if(path.length<2){const list=cur?cur.items:data.years,label=cur?'Project':'Year';
   for(const x of list)app.append(hold(btn(x.name,()=>go(x),'card'),menu(list,x)));
   return fab(()=>ask(label+' name','',name=>list.push({name,items:[]})))}
+ app.append(btn('Lineup',()=>{line={looks:cur.items,draft:cur.items.map(l=>[...l.garments])};draw();scrollTo(0,0)},'back undo'));
  for(const look of cur.items){const card=h('div',{className:'card'},btn(look.name,()=>{open=open===look?null:look;draw()},'solidless'));
   card.firstChild.style.cssText='width:100%;font-weight:700;padding:6px';
   hold(card,menu(cur.items,look));
   if(open===look){card.append(btn('Access full Look',()=>go(look),'solid'));
-   for(const g of look.garments)card.append(hold(h('div',{className:'card line',onclick:()=>go(g)},g.img?h('img',{src:g.img,className:'thumb'}):h('div',{className:'thumb',textContent:'+'}),h('div',{textContent:g.name})),menu(look.garments,g)));
+   card.classList.add('drop');card.list=look.garments;
+   for(const g of look.garments){const row=h('div',{className:'card line gar',onclick:()=>go(g)},g.img?h('img',{src:g.img,className:'thumb',draggable:false}):h('div',{className:'thumb',textContent:'+'}),h('div',{textContent:g.name}));row.g=g;
+    card.append(dragger(row,(x,y)=>{if(place2(g,look.garments,x,y,[card]))update()},menu(look.garments,g)))}
    card.append(h('div',{className:'card ghost line',onclick:()=>ask('Garment name, e.g. Jacket','',n=>look.garments.push(newLook(n)))},h('div',{className:'thumb',textContent:'+'}),h('div',{textContent:'Add garment…'})))}
   app.append(card)}
  fab(()=>ask('Look name','#'+(cur.items.length+1),name=>cur.items.push(newLook(name))));
