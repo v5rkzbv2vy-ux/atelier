@@ -41,4 +41,14 @@ nav .on,.tabs .on{font-weight:700;border-color:var(--b)}
 .del{left:-16px;top:-16px}.size{right:-16px;bottom:-16px}
 .tools{position:absolute;bottom:0;left:0;right:0;display:flex;background:#fffe;padding:8px 8px calc(8px + env(safe-area-inset-bottom))}.tools button{flex:1;padding:10px;border-radius:12px}.tools .on{background:var(--b);color:#fff}
 .undo{position:fixed;right:12px;left:auto}
+button:active,.card:active:not(:has(.card:active,button:active,input:active,textarea:active)){filter:brightness(.75)}
+.hold input,.hold textarea{-webkit-user-select:text;user-select:text}
+body::before{content:"";position:fixed;left:0;right:0;top:0;height:calc(env(safe-area-inset-top) + 48px);background:var(--bg);z-index:2}
+.grid{grid-template-columns:repeat(3,minmax(0,1fr))}.grid>*{min-width:0;min-height:0;overflow:hidden}.grid .sticky textarea{width:100%;height:100%;resize:none}
+.paper{cursor:text}
+#board{background:#c9ccd6}.world{width:1000px;height:1500px;background:#fff radial-gradient(#b8c0d8 2px,transparent 2.5px) 0 0/50px 50px;box-shadow:0 0 0 2px #8d96b4,0 12px 40px #0004}
+.obj textarea{font-size:36px}.obj.sel{outline:5px dashed var(--b)}
+.handle{position:fixed;width:36px;height:36px;border-radius:50%;background:var(--b);color:#fff;z-index:6;touch-action:none}
+.zoom{position:fixed;top:calc(env(safe-area-inset-top) + 14px);left:50%;transform:translateX(-50%);z-index:6;font-size:14px;color:#333}
+.tools,#board .back{background:#fff}.prev{height:200px;background:#c9ccd6}
 </style></head><body><main id="app"></main><nav></nav><script src="app.js"></script></body></html>
