@@ -1,73 +1,142 @@
-let data={years:[],ideas:[]},tab='C',path=[],db;
-const app=document.getElementById('app');
-const el=(tag,props={},...kids)=>{const n=Object.assign(document.createElement(tag),props);n.append(...kids);return n};
-const store=m=>db.transaction('s',m).objectStore('s');
-const save=()=>{const r=store('readwrite').put(data,'data');r.transaction.onerror=()=>alert('Could not save. Is the phone storage full?')};
+let data={v:2,years:[],boards:[],inventory:[]},db,tab='Collections',path=[],sub='Notes',open=null,timer,held=false;
+const $=s=>document.querySelector(s),app=$('#app');
+function h(tag,p={},...k){const n=Object.assign(document.createElement(tag),p);n.append(...k.flat().filter(Boolean));return n}
+const btn=(t,fn,c='')=>h('button',{textContent:t,className:c,onclick:fn});
+const flush=()=>{clearTimeout(timer);timer=null;const t=db.transaction('s','readwrite');t.objectStore('s').put(data,'v2');t.onerror=()=>alert('Could not save. Is the storage full?')};
+const save=()=>{clearTimeout(timer);timer=setTimeout(flush,400)};
 const update=()=>{save();draw()};
-const drop=(list,i)=>{if(confirm('Delete this? It cannot be undone.')){list.splice(i,1);update()}};
-const addBtn=(label,fn)=>el('p',{},el('button',{textContent:label,onclick:fn}));
-function ask(label,fn){const v=prompt(label);if(v&&v.trim()){fn(v.trim());update()}}
-function folder(list,label,make){
-  list.forEach((item,i)=>app.append(el('div',{className:'row'},
-    el('button',{className:'open',textContent:item.name,onclick:()=>{path.push(item);draw()}}),
-    el('button',{className:'x',textContent:'✕',ariaLabel:'Delete',onclick:()=>drop(list,i)}))));
-  app.append(addBtn('Add '+label,()=>ask('Name of the '+label,name=>list.push({name,...make()}))));
-}
-function checklist(title,list){
-  app.append(el('h2',{textContent:title}));
-  list.forEach((it,i)=>app.append(el('div',{className:'row'},
-    el('input',{type:'checkbox',checked:it.done,onchange:e=>{it.done=e.target.checked;save()}}),
-    el('span',{className:'open',textContent:it.text}),
-    el('button',{className:'x',textContent:'✕',ariaLabel:'Delete',onclick:()=>drop(list,i)}))));
-  app.append(addBtn('Add item',()=>ask(title,text=>list.push({text}))));
-}
-async function shrink(file){
-  const img=new Image();img.src=URL.createObjectURL(file);await img.decode();
-  const s=Math.min(1,1400/Math.max(img.width,img.height));
-  const c=el('canvas',{width:img.width*s,height:img.height*s});
-  c.getContext('2d').drawImage(img,0,0,c.width,c.height);
-  URL.revokeObjectURL(img.src);return c.toDataURL('image/jpeg',.82);
-}
-const picker=(label,accept,multiple,fn)=>el('label',{className:'btn'},label,el('input',{type:'file',accept,multiple,hidden:true,onchange:e=>fn([...e.target.files])}));
-const photoPicker=list=>picker('Add photos','image/*',true,async files=>{for(const f of files)list.push(await shrink(f));update()});
-const photos=list=>el('div',{className:'grid'},...list.map((src,i)=>el('div',{},el('img',{src,alt:'Photo'}),el('button',{className:'x',textContent:'Delete',onclick:()=>drop(list,i)}))));
-const note=(obj,key,ph)=>el('textarea',{value:obj[key]||'',placeholder:ph,oninput:e=>{obj[key]=e.target.value;save()}});
+addEventListener('visibilitychange',()=>timer&&flush());
+function hold(n,fn){let t,x,y;n.classList.add('hold');const stop=()=>clearTimeout(t);
+ n.addEventListener('pointerdown',e=>{e.stopPropagation();held=false;x=e.clientX;y=e.clientY;t=setTimeout(()=>{held=true;fn()},550)});
+ n.addEventListener('pointermove',e=>Math.hypot(e.clientX-x,e.clientY-y)>10&&stop());
+ n.addEventListener('pointerup',stop);n.addEventListener('pointercancel',stop);
+ n.addEventListener('click',e=>{if(held){e.preventDefault();e.stopPropagation();held=false}},true);return n}
+function sheet(actions){const o=h('div',{className:'over'});const born=Date.now();
+ for(const [t,fn] of [...actions,['Cancel',()=>{}]])o.append(btn(t,()=>{if(Date.now()-born<400)return;o.remove();fn()}));document.body.append(o)}
+const ask=(label,old,fn)=>{const v=prompt(label,old);if(v&&v.trim()){fn(v.trim());update()}};
+const remove=(list,x)=>{if(confirm('Delete this? It cannot be undone.')){list.splice(list.indexOf(x),1);update()}};
+const menu=(list,x,extra=[])=>()=>sheet([...extra,...('name' in x?[['Change Name',()=>ask('New name',x.name,v=>x.name=v)]]:[]),['Delete',()=>remove(list,x)]]);
+async function shrink(f){const i=new Image();i.src=URL.createObjectURL(f);await i.decode();const s=Math.min(1,1200/Math.max(i.width,i.height));const c=h('canvas',{width:i.width*s,height:i.height*s});c.getContext('2d').drawImage(i,0,0,c.width,c.height);URL.revokeObjectURL(i.src);return{src:c.toDataURL('image/jpeg',.8),w:c.width,h:c.height}}
+function pick(fn,multiple){h('input',{type:'file',accept:'image/*',multiple,onchange:async e=>{for(const f of e.target.files)fn(await shrink(f));update()}}).click()}
+const photo=(o,c='')=>{const n=o.img?h('img',{src:o.img,className:'thumb '+c}):h('div',{className:'thumb '+c,textContent:'+'});n.onclick=()=>o.img?view(o.img):pick(p=>o.img=p.src);return n};
+const view=src=>{const o=h('div',{className:'over',onclick:()=>o.remove()},h('img',{src}),btn('Close'));document.body.append(o)};
+const field=(o,key,ph,tag='textarea',cls='field',rows=3)=>{const n=h(tag,{className:cls,placeholder:ph,value:o[key]||'',oninput:()=>{o[key]=n.value;save()}});if(tag==='textarea')n.rows=rows;return n};
+const fab=fn=>app.append(btn('+',fn,'fab'));
+const go=x=>{path.push(x);sub='Notes';draw();scrollTo(0,0)};
+const newLook=name=>({name,desc:'',notes:'',pictures:[],research:[],shopping:[],fabrics:[],garments:[]});
 function draw(){
-  app.replaceChildren();
-  for(const t of 'CIB')document.getElementById('tab'+t).className=t===tab?'on':'';
-  if(tab==='I'){
-    app.append(el('h1',{textContent:'Ideas'}),
-      addBtn('Add sticky note',()=>{data.ideas.unshift({text:''});update()}),
-      photoPicker(data.photos||=[]),
-      el('div',{className:'grid'},...data.ideas.map((n,i)=>el('div',{className:'sticky'},note(n,'text','Idea'),el('button',{className:'x',textContent:'Delete',onclick:()=>drop(data.ideas,i)})))),
-      photos(data.photos));
-  }else if(tab==='B'){
-    app.append(el('h1',{textContent:'Backup'}),el('p',{textContent:'Your content is stored only on this phone. Save a backup regularly, for example to iCloud Drive.'}),
-      addBtn('Save backup',backup),
-      picker('Restore backup','.json',false,async([f])=>{try{const d=JSON.parse(await f.text());if(!Array.isArray(d.years)||!Array.isArray(d.ideas))throw 0;if(confirm('Replace everything in the app with this backup?')){data=d;path=[];update()}}catch{alert('This is not an Atelier backup file.')}}));
-  }else{
-    const cur=path.at(-1);
-    if(cur)app.append(el('button',{textContent:'Back',onclick:()=>{path.pop();draw()}}));
-    app.append(el('h1',{textContent:cur?cur.name:'Collections'}));
-    if(path.length===0)folder(data.years,'year',()=>({items:[]}));
-    else if(path.length===1)folder(cur.items,'collection',()=>({items:[]}));
-    else if(path.length===2)folder(cur.items,'outfit',()=>({notes:'',shopping:[],fabrics:[],stock:[],photos:[]}));
-    else{
-      app.append(el('h2',{textContent:'Notes'}),note(cur,'notes','Fit, construction, details'));
-      checklist('Shopping list',cur.shopping);checklist('Fabrics',cur.fabrics);checklist('Inventory stock',cur.stock);
-      app.append(el('h2',{textContent:'Pictures'}),photos(cur.photos),photoPicker(cur.photos));
-    }
-  }
+ app.replaceChildren();$('#board')?.remove();
+ $('nav').replaceChildren(...['Collections','Boards','Inventory','Backup'].map(t=>btn(t,()=>{tab=t;path=[];draw()},t===tab?'on':'')));
+ if(path.length&&tab!=='Boards')app.append(btn('‹ Back',()=>{path.pop();draw()},'back'));
+ if(tab==='Boards')return path.length?board(path[0]):boards();
+ if(tab==='Inventory')return inventory();
+ if(tab==='Backup')return backupPage();
+ const cur=path.at(-1);
+ if(path.length>=3)return detail(cur);
+ app.append(h('h1',{textContent:'Collections'}),h('h2',{textContent:['Year',cur?.name,'Looks'][path.length]}));
+ if(path.length<2){const list=cur?cur.items:data.years,label=cur?'Project':'Year';
+  for(const x of list)app.append(hold(btn(x.name,()=>go(x),'card'),menu(list,x)));
+  return fab(()=>ask(label+' name','',name=>list.push({name,items:[]})))}
+ for(const look of cur.items){const card=h('div',{className:'card'},btn(look.name,()=>{open=open===look?null:look;draw()},'solidless'));
+  card.firstChild.style.cssText='width:100%;font-weight:700;padding:6px';
+  hold(card,menu(cur.items,look));
+  if(open===look){card.append(btn('Access full Look',()=>go(look),'solid'));
+   for(const g of look.garments)card.append(hold(h('div',{className:'card line',onclick:()=>go(g)},g.img?h('img',{src:g.img,className:'thumb'}):h('div',{className:'thumb',textContent:'+'}),h('div',{textContent:g.name})),menu(look.garments,g)));
+   card.append(h('div',{className:'card ghost line',onclick:()=>ask('Garment name, e.g. Jacket','',n=>look.garments.push(newLook(n)))},h('div',{className:'thumb',textContent:'+'}),h('div',{textContent:'Add garment…'})))}
+  app.append(card)}
+ fab(()=>ask('Look name','#'+(cur.items.length+1),name=>cur.items.push(newLook(name))));
 }
-async function backup(){
-  const file=new File([JSON.stringify(data)],'atelier-backup-'+new Date().toISOString().slice(0,10)+'.json',{type:'application/json'});
-  if(navigator.canShare?.({files:[file]})){try{await navigator.share({files:[file]})}catch{}return}
-  el('a',{href:URL.createObjectURL(file),download:file.name}).click();
+function detail(x){
+ const cover=hold(photo(x,'cover'),()=>sheet([['Change Photo',()=>pick(p=>x.img=p.src)]]));
+ app.append(h('div',{className:'head'},cover,h('div',{},h('h1',{textContent:x.name,style:'font-size:26px;margin-bottom:8px'}),field(x,'desc','Add Description…','textarea','field',5))),
+  h('div',{className:'tabs'},['Notes','Pictures','Research','Shopping List','Fabrics and Trims'].map(t=>btn(t,()=>{sub=t;draw()},t===sub?'on':''))));
+ const addPics=list=>pick(p=>list.push({img:p.src}),true);
+ const tile=(list,i)=>hold(i.img?h('img',{src:i.img,onclick:()=>view(i.img)}):h('div',{className:'sticky'},field(i,'text','Note…','textarea','',5)),menu(list,i));
+ if(sub==='Notes')app.append(field(x,'notes','Add Notes…','textarea','paper'));
+ else if(sub==='Pictures'){app.append(h('div',{className:'grid'},x.pictures.map(i=>tile(x.pictures,i))));fab(()=>addPics(x.pictures))}
+ else if(sub==='Research'){app.append(h('div',{className:'grid'},x.research.map(i=>tile(x.research,i))));fab(()=>sheet([['Add Picture',()=>addPics(x.research)],['Add Sticky Note',()=>{x.research.push({text:''});update()}]]))}
+ else if(sub==='Shopping List'){const list=x.shopping;
+  const add=at=>{list.splice(at,0,{text:''});update();app.querySelectorAll('.item input')[at].focus()};
+  app.append(h('div',{className:'paper'},list.map((i,n)=>{const inp=field(i,'text','Item','input','');inp.onkeydown=e=>{if(e.key==='Enter')add(n+1);if(e.key==='Backspace'&&!inp.value){e.preventDefault();list.splice(n,1);update()}};
+   return hold(h('div',{className:'item'},btn(i.done?'✓':'',()=>{i.done=!i.done;update()},i.done?'done':''),inp),menu(list,i))})));fab(()=>add(list.length))}
+ else{for(const i of x.fabrics)app.append(hold(h('div',{className:'card line'},photo(i),h('div',{},field(i,'desc','Add Description…'))),menu(x.fabrics,i,[['Change Photo',()=>pick(p=>i.img=p.src)]])));
+  fab(()=>{x.fabrics.push({desc:''});update()})}
 }
-for(const t of 'CIB')document.getElementById('tab'+t).onclick=()=>{tab=t;path=[];draw()};
-const open=indexedDB.open('atelier',1);
-open.onupgradeneeded=()=>open.result.createObjectStore('s');
-open.onsuccess=()=>{db=open.result;const r=store('readonly').get('data');r.onsuccess=()=>{data=r.result||data;data.photos||=[];draw()}};
-open.onerror=()=>app.textContent='Storage is not available. Open the app outside private browsing.';
-navigator.storage?.persist?.();
-navigator.serviceWorker?.register('sw.js');
+function inventory(){
+ app.append(h('h1',{textContent:'Inventory',style:'margin-bottom:24px'}));const L=data.inventory;
+ for(const i of L){const q=field(i,'qty','_','input','field');q.inputMode='decimal';q.style.cssText='width:70px;text-align:center;background:#ddd;padding:4px';
+  const name=field(i,'title','Add Description','input','field');
+  app.append(hold(h('div',{className:'card line'},photo(i),h('div',{},name,h('p',{},'Quantity ',q))),menu(L,i,[['Edit',()=>name.focus()],['Change Photo',()=>pick(p=>i.img=p.src)]])))}
+ app.append(h('div',{className:'card ghost line',onclick:()=>{L.push({title:'',qty:''});update()}},h('div',{className:'thumb',textContent:'+'}),h('div',{textContent:'Add item'})));
+}
+function boards(){
+ const grid=h('div',{className:'boards'}),search=h('input',{className:'field',type:'search',placeholder:'Search'});
+ const fill=()=>grid.replaceChildren(...data.boards.filter(b=>b.name.toLowerCase().includes(search.value.toLowerCase())).map(b=>{const w=world(b);w.style.transform='scale(.3)';
+  return hold(h('div',{className:'card',onclick:()=>{path=[b];draw()}},h('div',{className:'prev'},w),h('p',{textContent:b.name})),menu(data.boards,b))}));
+ search.oninput=fill;fill();app.append(h('h1',{textContent:'Boards',style:'margin-bottom:20px'}),search,grid);
+ fab(()=>ask('Board name','Untitled',name=>data.boards.push({name,items:[]})));
+}
+function node(o){
+ const n=h('div',{className:'obj '+o.type});n.o=o;place(n);
+ if(o.type==='image')n.append(h('img',{src:o.src}));
+ else if(o.type==='draw'){const line=(c,w,cls)=>`<polyline class="${cls}" points="${o.pts.map(p=>p.map(Number).join()).join(' ')}" fill="none" stroke="${c}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`;
+  n.innerHTML=`<svg viewBox="0 0 ${+o.vw} ${+o.vh}" preserveAspectRatio="none">${line('#111',3,'')}${line('transparent',24,'hit')}</svg>`}
+ else{const t=h('textarea',{value:o.text,placeholder:'Text',oninput:()=>{o.text=t.value;save()}});if(o.type==='sticky')t.style.background='#ffe77a';n.append(t)}
+ return n}
+function place(n){const o=n.o;Object.assign(n.style,{left:o.x+'px',top:o.y+'px',width:o.w+'px',height:o.h+'px'})}
+const world=b=>h('div',{className:'world'},b.items.map(node));
+function board(b){
+ const v=b.view||={x:0,y:0,s:1},w=world(b),el=h('div',{id:'board'},w),hist=[],pts=new Map();
+ let pen=false,sel=null,act=null;
+ const move=()=>w.style.transform=`translate(${v.x}px,${v.y}px) scale(${v.s})`;move();
+ const snap=()=>{hist.push(b.items.map(o=>({...o})));if(hist.length>30)hist.shift()};
+ const select=n=>{if(sel&&sel!==n){sel.classList.remove('sel','edit');sel.querySelector('textarea')?.blur();sel.querySelectorAll('i').forEach(i=>i.remove())}
+  if(n&&sel!==n){n.classList.add('sel');n.append(h('i',{className:'del',textContent:'✕'}),h('i',{className:'size',textContent:'⤡'}))}sel=n};
+ const at=(x,y)=>[(x-v.x)/v.s,(y-v.y)/v.s];
+ function add(o){snap();const [x,y]=at(innerWidth/2,innerHeight/2);Object.assign(o,{x:x-o.w/2,y:y-o.h/2});b.items.push(o);const n=node(o);w.append(n);pen=false;tools();select(n);save();return n}
+ const write=type=>{const n=add({type,text:'',w:180,h:type==='sticky'?180:70});n.classList.add('edit');n.querySelector('textarea').focus()};
+ const bar=h('div',{className:'tools'});
+ function tools(){bar.replaceChildren(btn('✏️ Draw',()=>{pen=!pen;select(null);tools()},pen?'on':''),btn('Text',()=>write('text')),btn('Sticky',()=>write('sticky')),
+  btn('Picture',()=>h('input',{type:'file',accept:'image/*',onchange:async e=>{const p=await shrink(e.target.files[0]);add({type:'image',src:p.src,w:220,h:220*p.h/p.w})}}).click()))}
+ tools();
+ el.onpointerdown=e=>{
+  if(e.target.closest('.tools,button')||e.target.closest('.edit textarea'))return;
+  e.preventDefault();el.setPointerCapture(e.pointerId);pts.set(e.pointerId,[e.clientX,e.clientY]);
+  if(pts.size===2){act?.line?.remove();const [p,q]=[...pts.values()];act={pinch:Math.hypot(p[0]-q[0],p[1]-q[1]),s:v.s,c:at((p[0]+q[0])/2,(p[1]+q[1])/2)};return}
+  const start={px:e.clientX,py:e.clientY};
+  if(pen){const line=document.createElementNS('http://www.w3.org/2000/svg','svg');line.style.cssText='position:absolute;overflow:visible;width:1px;height:1px';line.innerHTML='<path fill="none" stroke="#111" stroke-width="3"/>';w.append(line);act={line,pts:[at(e.clientX,e.clientY)]};return}
+  const n=e.target.closest('.obj');
+  if(e.target.matches('.del')){snap();b.items.splice(b.items.indexOf(n.o),1);n.remove();sel=null;save();return}
+  if(n){const again=sel===n;select(n);act={...start,n,again,o:{...n.o},size:e.target.matches('.size')}}
+  else{select(null);act={...start,pan:{...v}}}
+ };
+ el.onpointermove=e=>{
+  if(!pts.has(e.pointerId)||!act)return;pts.set(e.pointerId,[e.clientX,e.clientY]);
+  if(act.pinch){const [p,q]=[...pts.values()];if(!q)return;v.s=Math.min(3,Math.max(.3,act.s*Math.hypot(p[0]-q[0],p[1]-q[1])/act.pinch));v.x=(p[0]+q[0])/2-act.c[0]*v.s;v.y=(p[1]+q[1])/2-act.c[1]*v.s;move();return}
+  if(act.line){act.pts.push(at(e.clientX,e.clientY));act.line.firstChild.setAttribute('d','M'+act.pts.join('L'));return}
+  const dx=e.clientX-act.px,dy=e.clientY-act.py;
+  if(act.pan){v.x=act.pan.x+dx;v.y=act.pan.y+dy;move();return}
+  if(!act.moved){if(Math.hypot(dx,dy)<6)return;act.moved=true;snap()}
+  const o=act.n.o;
+  if(act.size){o.w=Math.max(50,act.o.w+dx/v.s);o.h=Math.max(40,o.w*act.o.h/act.o.w)}else{o.x=act.o.x+dx/v.s;o.y=act.o.y+dy/v.s}
+  place(act.n)};
+ el.onpointerup=el.onpointercancel=e=>{
+  if(!pts.delete(e.pointerId)||!act)return;
+  if(act.line){const p=act.pts;act.line.remove();if(p.length>1){const xs=p.map(a=>a[0]),ys=p.map(a=>a[1]),x=Math.min(...xs),y=Math.min(...ys),W=Math.max(8,Math.max(...xs)-x),H=Math.max(8,Math.max(...ys)-y);
+    snap();const o={type:'draw',x,y,w:W,h:H,vw:W,vh:H,pts:p.map(a=>[+(a[0]-x).toFixed(1),+(a[1]-y).toFixed(1)])};b.items.push(o);w.append(node(o))}}
+  else if(act.n&&act.again&&!act.moved&&!act.size){const t=act.n.querySelector('textarea');if(t){act.n.classList.add('edit');t.focus()}}
+  act=null;save()};
+ el.append(btn('‹ Boards',()=>{path=[];draw()},'back'),btn('↶ Undo',()=>{const s=hist.pop();if(s){b.items=s;sel=null;w.replaceChildren(...s.map(node));save()}},'back undo'),bar);
+ document.body.append(el);
+}
+function backupPage(){
+ app.append(h('h1',{textContent:'Backup'}),h('p',{textContent:'Your content is stored only on this phone. Save a backup regularly, for example to iCloud Drive.'}),
+  btn('Save Backup',async()=>{const f=new File([JSON.stringify(data)],'atelier-backup-'+new Date().toISOString().slice(0,10)+'.json',{type:'application/json'});
+   if(navigator.canShare?.({files:[f]})){try{await navigator.share({files:[f]})}catch{}return}h('a',{href:URL.createObjectURL(f),download:f.name}).click()},'solid'),
+  btn('Restore Backup',()=>h('input',{type:'file',accept:'.json',onchange:async e=>{try{const d=JSON.parse(await e.target.files[0].text());if(d.v!==2||![d.years,d.boards,d.inventory].every(Array.isArray))throw 0;if(confirm('Replace everything with this backup?')){data=d;path=[];update()}}catch{alert('This is not an Atelier backup file.')}}}).click(),'card'));
+}
+const req=indexedDB.open('atelier',1);
+req.onupgradeneeded=()=>req.result.createObjectStore('s');
+req.onsuccess=()=>{db=req.result;const r=db.transaction('s').objectStore('s').get('v2');r.onsuccess=()=>{data=r.result||data;draw()}};
+req.onerror=()=>app.textContent='Storage is not available.';
+navigator.storage?.persist?.();navigator.serviceWorker?.register('sw.js');
